@@ -101,7 +101,12 @@ case "$(uname -m)" in
   *) die "需要 aarch64 架构，当前 $(uname -m)。原生模块仅有 arm64 版本。" ;;
 esac
 command -v node >/dev/null 2>&1 || die "未安装 Node.js，请执行 pkg install nodejs"
-NODE_V=$(node -p "process.versions.node" 2>/dev/null) || die "node 无法执行，请执行 pkg upgrade 后重试"
+if ! NODE_V=$(node -p "process.versions.node" 2>&1); then
+  err "node 无法执行：$NODE_V"
+  info "处理：pkg upgrade -y，再执行 node -v 确认，然后重跑本脚本"
+  info "该报错多为 Termux 升级 nodejs 后 libc++ 版本不匹配所致"
+  exit 1
+fi
 NODE_MAJOR=${NODE_V%%.*}
 NODE_REST=${NODE_V#*.}
 NODE_MINOR=${NODE_REST%%.*}
