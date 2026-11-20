@@ -55,8 +55,8 @@ missing_items() {
 
 sources() {
   printf '%s\n' \
-    "https://ghfast.top/https://github.com/$REPO/releases/download/$TAG/$ASSET" \
     "https://ghproxy.net/https://github.com/$REPO/releases/download/$TAG/$ASSET" \
+    "https://ghfast.top/https://github.com/$REPO/releases/download/$TAG/$ASSET" \
     "https://gh-proxy.com/https://github.com/$REPO/releases/download/$TAG/$ASSET" \
     "https://github.com/$REPO/releases/download/$TAG/$ASSET"
 }
@@ -66,8 +66,8 @@ expected_sha() {
     printf '%s\n' "$SHA_CACHE"
     return 0
   fi
-  for u in "https://ghfast.top/$SHA_URL" "https://ghproxy.net/$SHA_URL" "$SHA_URL"; do
-    v=$(curl -fsSL --max-time 20 "$u" 2>/dev/null | awk -v a="$ASSET" '$2==a||$2=="*"a{print $1; exit}')
+  for u in "$SHA_URL" "https://ghproxy.net/$SHA_URL" "https://ghfast.top/$SHA_URL"; do
+    v=$(curl -fsSL --connect-timeout 10 --max-time 20 "$u" 2>/dev/null | awk -v a="$ASSET" '$2==a||$2=="*"a{print $1; exit}')
     if [ -n "${v:-}" ]; then
       SHA_CACHE="$v"
       printf '%s\n' "$v"
@@ -163,7 +163,8 @@ else
     for u in $(sources); do
       info "源：$u"
       aria2c -x16 -s16 -k1M -c --file-allocation=none --console-log-level=warn \
-        --summary-interval=0 -d "$WORK" -o "$ASSET" "$u" >/dev/null 2>&1
+        --summary-interval=0 --connect-timeout=15 --timeout=25 --max-tries=2 \
+        --retry-wait=2 -d "$WORK" -o "$ASSET" "$u" >/dev/null 2>&1
       if verify_pkg; then GOT=1; break; fi
       info "该源不可用，切换下一个"
     done
@@ -171,7 +172,8 @@ else
     info "使用 curl 下载"
     for u in $(sources); do
       info "源：$u"
-      curl -fL --retry 8 --retry-delay 2 --retry-all-errors -C - -o "$PKG" "$u" >/dev/null 2>&1
+      curl -fL --retry 5 --retry-delay 2 --retry-all-errors --connect-timeout 15 \
+        --speed-limit 4096 --speed-time 60 -C - -o "$PKG" "$u" >/dev/null 2>&1
       if verify_pkg; then GOT=1; break; fi
       info "该源不可用，切换下一个"
     done
