@@ -43,6 +43,16 @@ install_ok() {
   return 0
 }
 
+missing_items() {
+  { [ -x "$BIN" ] && [ -f "$DEST/lib/bin.js" ] && [ -f "$DEST/package.json" ]; } \
+    || echo "主程序文件"
+  for p in dsh-app-boot dsh-web-app dsh-agent-loop dsh-system-prompt dsh-session-persistence-jsonl node-addon-system; do
+    [ -d "$DEST/node_modules/@deepseek-ai/$p" ] || echo "依赖包 $p"
+  done
+  [ -f "$DEST/node_modules/node-addon-require-builtin/build/Release/require_builtin.node" ] \
+    || echo "原生模块 require_builtin.node"
+}
+
 sources() {
   printf '%s\n' \
     "https://ghfast.top/https://github.com/$REPO/releases/download/$TAG/$ASSET" \
@@ -121,12 +131,17 @@ if install_ok; then
   fi
   info "已指定 --force，继续重装"
 elif [ -e "$DEST" ] || [ -L "$BIN" ]; then
-  info "检测到不完整安装，将清理后重装"
+  info "检测到不完整安装，缺失项："
+  missing_items | while read -r m; do info "  - $m"; done
+  info "将清理后重装"
 else
   info "未安装，开始全新安装"
 fi
 
-SELF_DIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
+SELF_DIR=""
+if [ -f "$0" ]; then
+  SELF_DIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
+fi
 LOCAL_ROOT=""
 if [ -n "${SELF_DIR:-}" ] && [ -f "$SELF_DIR/dsh/lib/bin.js" ]; then
   LOCAL_ROOT="$SELF_DIR"
