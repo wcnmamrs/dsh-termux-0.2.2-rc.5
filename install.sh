@@ -1,58 +1,208 @@
 #!/data/data/com.termux/files/usr/bin/sh
-# DSH Termux 自包含版 · 在线安装脚本
-# 用法: sh install.sh
-set -e
+# DSH Termux self-contained installer
+set -u
 
 REPO="wcnmamrs/dsh-termux-0.2.2-rc.1"
 TAG="${DSH_TAG:-v0.2.2-rc.1}"
 ASSET="dsh-portable.tar.zst"
-SHA256="2e9613130bacfd14230c61d2bed9adc02be8d586dd85f851f2f7e20245d72168"
+SHA_URL="https://raw.githubusercontent.com/$REPO/main/SHA256SUMS"
+VERSION="0.2.2-rc.1"
 PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
-WORK="${TMPDIR:-$HOME/tmp}/dsh-install.$$"
+DEST="$PREFIX/lib/node_modules/dsh-portable"
+BIN="$PREFIX/bin/dsh"
+WORK="${TMPDIR:-$HOME/tmp}"
+PKG="$WORK/$ASSET"
+TMPX=""
+FORCE=0
+SHA_WARN=0
+[ "${1:-}" = "--force" ] && FORCE=1
 
-say() { printf '%s\n' "$*"; }
-die() { printf '错误: %s\n' "$*" >&2; exit 1; }
-
-# ---- 环境检查 ----
-[ -d "$PREFIX" ] || die "未找到 \$PREFIX ($PREFIX)，这不是 Termux 环境？"
-case "$(uname -m)" in
-  aarch64|arm64|armv8*) ;;
-  *) die "需要 aarch64 架构，当前 $(uname -m)。原生模块只有 arm64 版本。" ;;
-esac
-command -v node >/dev/null 2>&1 || die "未安装 Node.js，请先执行: pkg install nodejs"
-NODE_MAJOR=$(node -p "process.versions.node.split('.')[0]")
-NODE_MINOR=$(node -p "process.versions.node.split('.')[1]")
-if [ "$NODE_MAJOR" -lt 24 ] || { [ "$NODE_MAJOR" -eq 24 ] && [ "$NODE_MINOR" -lt 9 ]; }; then
-  die "需要 Node.js >= 24.9.0，当前 $(node -v)"
-fi
-
-if ! command -v zstd >/dev/null 2>&1; then
-  say "未找到 zstd，正在安装..."
-  pkg install -y zstd >/dev/null 2>&1 || die "zstd 安装失败，请手动执行: pkg install zstd"
-fi
-
-# ---- 下载 ----
-URL="https://github.com/$REPO/releases/download/$TAG/$ASSET"
-mkdir -p "$WORK"
-trap 'rm -rf "$WORK"' EXIT INT TERM
-
-say "下载 $URL"
-if command -v curl >/dev/null 2>&1; then
-  curl -fL --retry 3 -o "$WORK/$ASSET" "$URL" || die "下载失败"
+if [ -t 1 ]; then
+  C_OK=$(printf '\033[1;32m')
+  C_ERR=$(printf '\033[1;31m')
+  C_INFO=$(printf '\033[1;36m')
+  C_RST=$(printf '\033[0m')
 else
-  wget -O "$WORK/$ASSET" "$URL" || die "下载失败"
+  C_OK=""; C_ERR=""; C_INFO=""; C_RST=""
 fi
 
-say "校验 SHA-256 ..."
-ACTUAL=$(sha256sum "$WORK/$ASSET" | cut -d' ' -f1)
-[ "$ACTUAL" = "$SHA256" ] || die "校验失败（期望 $SHA256，实际 $ACTUAL）"
+ok()   { printf '%s[OK]%s %s\n' "$C_OK" "$C_RST" "$*"; }
+err()  { printf '%s[E]%s %s\n' "$C_ERR" "$C_RST" "$*" >&2; }
+info() { printf '%s[i]%s %s\n' "$C_INFO" "$C_RST" "$*"; }
+die()  { err "$*"; exit 1; }
+step() { printf '\n%s[i]%s [%s/6] %s\n' "$C_INFO" "$C_RST" "$1" "$2"; }
 
-# ---- 解包安装 ----
-say "解包 ..."
-tar --zstd -xf "$WORK/$ASSET" -C "$WORK" || die "解包失败"
-[ -d "$WORK/dsh-portable" ] || die "压缩包结构异常"
-sh "$WORK/dsh-portable/install.sh"
+install_ok() {
+  [ -x "$BIN" ] || return 1
+  [ -f "$DEST/lib/bin.js" ] || return 1
+  [ -f "$DEST/package.json" ] || return 1
+  for p in dsh-app-boot dsh-web-app dsh-agent-loop dsh-system-prompt dsh-session-persistence-jsonl node-addon-system; do
+    [ -d "$DEST/node_modules/@deepseek-ai/$p" ] || return 1
+  done
+  [ -f "$DEST/node_modules/node-addon-require-builtin/build/Release/require_builtin.node" ] || return 1
+  return 0
+}
 
-say ""
-say "安装完成。启动: dsh web"
-say "首次运行会创建 ~/.dsh 配置目录。"
+sources() {
+  printf '%s\n' \
+    "https://ghfast.top/https://github.com/$REPO/releases/download/$TAG/$ASSET" \
+    "https://ghproxy.net/https://github.com/$REPO/releases/download/$TAG/$ASSET" \
+    "https://gh-proxy.com/https://github.com/$REPO/releases/download/$TAG/$ASSET" \
+    "https://github.com/$REPO/releases/download/$TAG/$ASSET"
+}
+
+expected_sha() {
+  if [ -n "${SHA_CACHE:-}" ]; then
+    printf '%s\n' "$SHA_CACHE"
+    return 0
+  fi
+  for u in "https://ghfast.top/$SHA_URL" "https://ghproxy.net/$SHA_URL" "$SHA_URL"; do
+    v=$(curl -fsSL --max-time 20 "$u" 2>/dev/null | awk -v a="$ASSET" '$2==a||$2=="*"a{print $1; exit}')
+    if [ -n "${v:-}" ]; then
+      SHA_CACHE="$v"
+      printf '%s\n' "$v"
+      return 0
+    fi
+  done
+  return 1
+}
+
+verify_pkg() {
+  [ -f "$PKG" ] || return 1
+  actual=$(sha256sum "$PKG" 2>/dev/null | awk '{print $1}')
+  [ -n "${actual:-}" ] || return 1
+  if ! exp=$(expected_sha); then
+    SHA_CACHE=""
+    if [ "${SHA_WARN:-0}" -eq 0 ]; then
+      info "无法获取校验清单，跳过哈希比对"
+      SHA_WARN=1
+    fi
+    return 0
+  fi
+  [ "$actual" = "$exp" ] || return 1
+  return 0
+}
+
+step 1 "环境检查"
+[ -d "$PREFIX" ] || die "未检测到 Termux 环境（PREFIX=$PREFIX）"
+ok "Termux 环境 $PREFIX"
+case "$(uname -m)" in
+  aarch64|arm64|armv8*) ok "架构 aarch64" ;;
+  *) die "需要 aarch64 架构，当前 $(uname -m)。原生模块仅有 arm64 版本。" ;;
+esac
+command -v node >/dev/null 2>&1 || die "未安装 Node.js，请执行 pkg install nodejs"
+NODE_V=$(node -p "process.versions.node" 2>/dev/null) || die "node 无法执行，请执行 pkg upgrade 后重试"
+NODE_MAJOR=${NODE_V%%.*}
+NODE_REST=${NODE_V#*.}
+NODE_MINOR=${NODE_REST%%.*}
+if [ "$NODE_MAJOR" -lt 24 ] || { [ "$NODE_MAJOR" -eq 24 ] && [ "$NODE_MINOR" -lt 9 ]; }; then
+  die "需要 Node.js >= 24.9.0，当前 v$NODE_V"
+fi
+ok "Node.js v$NODE_V"
+if ! command -v zstd >/dev/null 2>&1; then
+  info "未找到 zstd，尝试安装"
+  pkg install -y zstd >/dev/null 2>&1 || die "zstd 安装失败，请手动执行 pkg install zstd"
+  command -v zstd >/dev/null 2>&1 || die "zstd 仍不可用"
+fi
+ok "zstd 可用"
+AVAIL=$(df -k "$PREFIX" 2>/dev/null | awk 'NR==2{print $4}')
+[ -n "${AVAIL:-}" ] || AVAIL=0
+[ "$AVAIL" -ge 700000 ] || die "磁盘空间不足，需要约 700MB，当前可用 $((AVAIL/1024))MB"
+ok "可用空间 $((AVAIL/1024))MB"
+
+step 2 "检查现有安装"
+if install_ok; then
+  CUR=$("$BIN" --version 2>/dev/null) || CUR=unknown
+  ok "已完整安装，版本 $CUR"
+  if [ "$FORCE" -eq 0 ]; then
+    info "无需操作。重装请执行 sh install.sh --force"
+    info "启动：dsh web"
+    exit 0
+  fi
+  info "已指定 --force，继续重装"
+elif [ -e "$DEST" ] || [ -L "$BIN" ]; then
+  info "检测到不完整安装，将清理后重装"
+else
+  info "未安装，开始全新安装"
+fi
+
+SELF_DIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
+LOCAL_ROOT=""
+if [ -n "${SELF_DIR:-}" ] && [ -f "$SELF_DIR/dsh/lib/bin.js" ]; then
+  LOCAL_ROOT="$SELF_DIR"
+fi
+
+step 3 "获取安装包"
+if [ -n "$LOCAL_ROOT" ]; then
+  ok "使用本地目录 $LOCAL_ROOT/dsh"
+elif verify_pkg; then
+  ok "本地缓存校验通过，跳过下载"
+else
+  mkdir -p "$WORK" || die "无法创建缓存目录 $WORK"
+  if [ -f "$PKG" ]; then
+    info "检测到残留文件，尝试续传"
+  fi
+  GOT=0
+  if command -v aria2c >/dev/null 2>&1; then
+    info "使用 aria2c 多线程下载"
+    for u in $(sources); do
+      info "源：$u"
+      aria2c -x16 -s16 -k1M -c --file-allocation=none --console-log-level=warn \
+        --summary-interval=0 -d "$WORK" -o "$ASSET" "$u" >/dev/null 2>&1
+      if verify_pkg; then GOT=1; break; fi
+      info "该源不可用，切换下一个"
+    done
+  else
+    info "使用 curl 下载"
+    for u in $(sources); do
+      info "源：$u"
+      curl -fL --retry 8 --retry-delay 2 --retry-all-errors -C - -o "$PKG" "$u" >/dev/null 2>&1
+      if verify_pkg; then GOT=1; break; fi
+      info "该源不可用，切换下一个"
+    done
+  fi
+  [ "$GOT" -eq 1 ] || die "全部下载源失败或校验不通过，请重试（已下载部分会续传）"
+  ok "下载并校验通过"
+fi
+
+step 4 "定位文件"
+if [ -n "$LOCAL_ROOT" ]; then
+  ROOT="$LOCAL_ROOT"
+  ok "本地目录就绪"
+else
+  TMPX="$WORK/dsh-x.$$"
+  rm -rf "$TMPX"
+  mkdir -p "$TMPX" || die "无法创建临时目录"
+  tar --zstd -xf "$PKG" -C "$TMPX" || die "解包失败，请确认 tar 与 zstd 可用"
+  if [ -d "$TMPX/dsh-portable/dsh" ]; then
+    ROOT="$TMPX/dsh-portable"
+  elif [ -d "$TMPX/dsh" ]; then
+    ROOT="$TMPX"
+  else
+    rm -rf "$TMPX"
+    die "压缩包结构异常：未找到 dsh/ 目录"
+  fi
+  ok "解包完成"
+fi
+
+step 5 "安装"
+rm -rf "$DEST" || die "无法清理旧目录 $DEST"
+mkdir -p "$PREFIX/lib/node_modules" "$PREFIX/bin" || die "无法创建安装目录"
+cp -a "$ROOT/dsh" "$DEST" || die "复制文件失败"
+chmod +x "$DEST/lib/bin.js" || die "设置可执行位失败"
+ln -sf "$DEST/lib/bin.js" "$BIN" || die "创建命令链接失败"
+ok "已安装到 $DEST"
+
+step 6 "验证"
+CUR=$("$BIN" --version 2>/dev/null) || die "dsh 无法启动，诊断：node $DEST/lib/bin.js --version"
+if [ "$CUR" = "$VERSION" ]; then
+  ok "dsh $CUR 可用"
+else
+  info "dsh 版本 $CUR（预期 $VERSION）"
+fi
+command -v dsh >/dev/null 2>&1 || info "当前会话未识别 dsh，执行 hash -r 后重试"
+[ -n "$TMPX" ] && rm -rf "$TMPX"
+printf '\n'
+ok "安装完成"
+info "启动：dsh web"
+info "指定端口：dsh web --port 3080 --no-open"

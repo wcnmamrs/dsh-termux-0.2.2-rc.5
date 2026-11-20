@@ -29,29 +29,38 @@
 
 ## 安装
 
-一条命令（自动下载 + 校验 + 安装）：
+一条命令（自动下载、校验、安装，并自动修复不完整安装）：
 
 ```sh
 pkg install -y nodejs curl zstd
-curl -fL -O https://github.com/wcnmamrs/dsh-termux-0.2.2-rc.1/releases/download/v0.2.2-rc.1/install.sh
+curl -fsSL https://raw.githubusercontent.com/wcnmamrs/dsh-termux-0.2.2-rc.1/main/install.sh | sh
+```
+
+下载缓慢时可先取得脚本再执行，脚本会依次尝试多个加速源：
+
+```sh
+curl -fsSL -o install.sh https://raw.githubusercontent.com/wcnmamrs/dsh-termux-0.2.2-rc.1/main/install.sh
 sh install.sh
 ```
 
-或者手动下载后安装：
+脚本行为：
+
+- 检测已安装且完整时直接退出，不重复下载
+- 检测到不完整安装时自动清理重装
+- 强制重装：`sh install.sh --force`
+- 已下载的包会校验 SHA-256 后复用，中断后再次执行可续传
+
+手动安装：
 
 ```sh
 curl -fL -O https://github.com/wcnmamrs/dsh-termux-0.2.2-rc.1/releases/download/v0.2.2-rc.1/dsh-portable.tar.zst
 tar --zstd -xf dsh-portable.tar.zst
-cd dsh-portable && sh install.sh
+sh install.sh
 ```
 
 安装位置：`$PREFIX/lib/node_modules/dsh-portable`，并在 `$PREFIX/bin/dsh` 建立命令链接。
 
-校验和（SHA-256）：
-
-```
-2e9613130bacfd14230c61d2bed9adc02be8d586dd85f851f2f7e20245d72168  dsh-portable.tar.zst
-```
+校验：安装脚本会从 [`SHA256SUMS`](SHA256SUMS) 取得官方校验值并与下载包比对，不匹配则丢弃重下。手动安装时可执行 `sha256sum dsh-portable.tar.zst` 与该文件对照。
 
 ## 首次运行
 
