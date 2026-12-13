@@ -58,8 +58,12 @@ missing_items() {
 sources() {
   printf '%s\n' \
     "https://ghproxy.net/https://github.com/$REPO/releases/download/$TAG/$ASSET" \
-    "https://ghfast.top/https://github.com/$REPO/releases/download/$TAG/$ASSET" \
+    "https://gh.llkk.cc/https://github.com/$REPO/releases/download/$TAG/$ASSET" \
+    "https://hk.gh-proxy.com/https://github.com/$REPO/releases/download/$TAG/$ASSET" \
+    "https://ghproxy.cc/https://github.com/$REPO/releases/download/$TAG/$ASSET" \
     "https://gh-proxy.com/https://github.com/$REPO/releases/download/$TAG/$ASSET" \
+    "https://ghfast.top/https://github.com/$REPO/releases/download/$TAG/$ASSET" \
+    "https://github.moeyy.xyz/https://github.com/$REPO/releases/download/$TAG/$ASSET" \
     "https://github.com/$REPO/releases/download/$TAG/$ASSET"
 }
 
@@ -174,23 +178,30 @@ else
     info "使用 aria2c 多线程下载"
     for u in $(sources); do
       info "源：$u"
-      aria2c -x16 -s16 -k1M -c --file-allocation=none --console-log-level=warn \
-        --summary-interval=0 --connect-timeout=15 --timeout=25 --max-tries=2 \
-        --retry-wait=2 -d "$WORK" -o "$ASSET" "$u" >/dev/null 2>&1
+      aria2c -x4 -s4 -k1M -c --file-allocation=none --console-log-level=warn \
+        --summary-interval=0 --connect-timeout=20 --timeout=60 --max-tries=1 \
+        --retry-wait=3 --header="User-Agent: Mozilla/5.0 (Android; Termux)" \
+        -d "$WORK" -o "$ASSET" "$u" >/dev/null 2>&1
       if verify_pkg; then GOT=1; break; fi
-      info "该源不可用，切换下一个"
-    done
-  else
-    info "使用 curl 下载"
-    for u in $(sources); do
-      info "源：$u"
-      curl -fL --retry 5 --retry-delay 2 --retry-all-errors --connect-timeout 15 \
-        --speed-limit 4096 --speed-time 60 -C - -o "$PKG" "$u" >/dev/null 2>&1
-      if verify_pkg; then GOT=1; break; fi
+      rm -f "$PKG" "$PKG.aria2"
       info "该源不可用，切换下一个"
     done
   fi
-  [ "$GOT" -eq 1 ] || die "全部下载源失败或校验不通过，请重试（已下载部分会续传）"
+  if [ "$GOT" -eq 0 ]; then
+    info "改用 curl 逐源重试"
+    for u in $(sources); do
+      info "源：$u"
+      curl -fL --retry 5 --retry-delay 2 --retry-all-errors --connect-timeout 20 \
+        --speed-limit 2048 --speed-time 120 -C - -o "$PKG" "$u" >/dev/null 2>&1
+      if verify_pkg; then GOT=1; break; fi
+      rm -f "$PKG" "$PKG.aria2"
+      info "该源不可用，切换下一个"
+    done
+  fi
+  if [ "$GOT" -ne 1 ]; then
+    rm -f "$PKG" "$PKG.aria2"
+    die "全部下载源失败或校验不通过，已清理残包，请重试"
+  fi
   ok "下载并校验通过"
 fi
 
