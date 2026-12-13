@@ -2,11 +2,11 @@
 # DSH Termux self-contained installer
 set -u
 
-REPO="wcnmamrs/dsh-termux-0.2.2-rc.1"
-TAG="${DSH_TAG:-v0.2.2-rc.1}"
+REPO="wcnmamrs/dsh-termux-0.2.2-rc.5"
+TAG="${DSH_TAG:-v0.2.2-rc.5}"
 ASSET="dsh-portable.tar.zst"
 SHA_URL="https://raw.githubusercontent.com/$REPO/main/SHA256SUMS"
-VERSION="0.2.2-rc.1"
+VERSION="0.2.2-rc.5"
 PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
 DEST="$PREFIX/lib/node_modules/dsh-portable"
 BIN="$PREFIX/bin/dsh"
