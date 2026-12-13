@@ -26,7 +26,16 @@
 
 并新增 `linkOrCopyAndroid()`：先尝试 `copyFile(..., COPYFILE_EXCL)`，遇到 `EACCES/EPERM/EOPNOTSUPP/ENOSYS/EXDEV` 时退化为同目录 `rename()`（原子），同时保留 `EEXIST` 语义。
 
-原因：Android 的 `/data` 分区（F2FS + SELinux）上 `link(2)` 返回 `EACCES`，导致会话写入失败。
+**三处 `link()` 调用都要换**（少一处就会在特定路径上炸）：
+
+| 文件:行 | 函数 | 触发时机 |
+|---|---|---|
+| `lib/index.js:2039` | `publishLog` 增量落盘 | 每轮会话增量写入 |
+| `lib/index.js:3234` | `materializePosix` 首次落盘 | 新建会话写 `session.v4.jsonl.zstd` |
+| `lib/worker.cjs:14047` | worker 侧全量落盘 | 压缩/重写日志时 |
+
+原因：Android 的 `/data` 分区（F2FS + SELinux）上 `link(2)` 返回 `EACCES`。0.2.2-rc.5 初版包只改了前两处，新建会话时报
+`EACCES: permission denied, link '…session.v4.jsonl.zstd.<hash>.tmp' -> '…session.v4.jsonl.zstd'`，本版已补齐第三处。
 
 ## 3. 权限档 UI：隐藏 workspace-write
 
