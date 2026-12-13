@@ -6,6 +6,8 @@ REPO="wcnmamrs/dsh-termux-0.2.2-rc.5"
 TAG="${DSH_TAG:-v0.2.2-rc.5}"
 ASSET="dsh-portable.tar.zst"
 SHA_URL="https://raw.githubusercontent.com/$REPO/main/SHA256SUMS"
+# 校验清单取不到时的兜底值（与下面的 TAG/ASSET 一一对应，升级时一并更新）
+SHA_FALLBACK="3461f315d4f4fa75032b0b28cdb6395084dff08e4948342587569cf6e55c6fe7"
 VERSION="0.2.2-rc.5"
 PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
 DEST="$PREFIX/lib/node_modules/dsh-portable"
@@ -74,6 +76,11 @@ expected_sha() {
       return 0
     fi
   done
+  if [ -n "${SHA_FALLBACK:-}" ] && [ "$TAG" = "v0.2.2-rc.5" ] && [ "$ASSET" = "dsh-portable.tar.zst" ]; then
+    SHA_CACHE="$SHA_FALLBACK"
+    printf '%s\n' "$SHA_FALLBACK"
+    return 0
+  fi
   return 1
 }
 
