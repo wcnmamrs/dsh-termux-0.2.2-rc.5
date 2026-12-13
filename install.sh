@@ -7,7 +7,7 @@ TAG="${DSH_TAG:-v0.2.2-rc.5}"
 ASSET="dsh-portable.tar.zst"
 SHA_URL="https://raw.githubusercontent.com/$REPO/main/SHA256SUMS"
 # 校验清单取不到时的兜底值（与下面的 TAG/ASSET 一一对应，升级时一并更新）
-SHA_FALLBACK="3461f315d4f4fa75032b0b28cdb6395084dff08e4948342587569cf6e55c6fe7"
+SHA_FALLBACK="bb6a13c0df34ddf5468e794fdfe2c0329b0ae4bc959255becb30d103da507c38"
 VERSION="0.2.2-rc.5"
 PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
 DEST="$PREFIX/lib/node_modules/dsh-portable"
